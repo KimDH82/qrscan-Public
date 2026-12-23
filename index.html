@@ -175,13 +175,33 @@ button:disabled {
 }
 
 .hidden { display: none !important; }
+
+body{background:#edf2f7;color:#102c47;padding:10px;font-family:Arial,'Noto Sans CJK KR',sans-serif}
+.panel{padding:11px;margin-bottom:8px;box-shadow:0 1px 4px #16395412}
+h2{text-align:left;font-size:19px;margin:3px 4px 12px}
+h2 b{color:#00665b;margin-right:6px;letter-spacing:1px}
+.row{margin-bottom:5px}
+input,select{padding:7px;color:#12334d;border-color:#d6e1ec}
+.camera-buttons button{background:#143653;min-height:40px;font-size:14px}
+.camera-area{height:clamp(260px,calc(100svh - 492px),510px)}
+.camera-guide{border-color:#65ffd9;box-shadow:0 0 0 1000px #001a2c45}
+#mainStatus{font-size:15px;padding:5px}
+#mainStatus.wait{background:#e4f7f0;color:#00614e}
+#detailStatus{margin-top:4px}
+#totals{display:flex;text-align:center}
+#totals div{flex:1;border-right:1px solid #d0deea;color:#415b72;font-size:12px}
+#totals div:last-child{border:0}
+#totals b{display:block;font-size:20px;color:#122e4c}
+#netStatus{font-size:14px;font-weight:bold}
+#recentResult{padding:6px 8px;background:white;margin:0;font-size:13px}
+small{font-size:12px}
 </style>
 </head>
 
 <body>
 <div class="container">
 
-  <h2>KGM 배터리 QR 스캐너</h2>
+  <h2><b>KGM</b> 배터리 QR 스캐너</h2>
 
   <!-- 작업자 및 해상도 -->
   <div class="panel">
@@ -226,6 +246,18 @@ button:disabled {
 
     <div id="detailStatus">카메라 연결을 시작합니다.</div>
 
+    <div style="margin:10px 0;padding:12px;background:#f0f6fc;color:#16324a;border-radius:12px">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div style="flex:1">
+          <b id="batchLabel">자동 전송 0/8</b>
+          <div id="meter" style="display:flex;gap:3px;margin-top:7px"></div>
+        </div>
+        <button type="button" id="flushBtn" style="width:auto;background:#006b60;color:white;padding:12px">즉시 전송</button>
+      </div>
+      <div id="totals" style="margin:10px 0;font-size:14px"></div>
+      <div id="netStatus" role="status">대기열 확인 중</div>
+      <small>작업 종료 전 즉시 전송 후 미전송 0건을 확인하세요.</small>
+    </div>
     <div id="recentResult">
       <strong>최근 처리 결과</strong><br>
       최근 처리: 없음
@@ -297,7 +329,7 @@ function setDetailStatus(message) {
 }
 
 function showResultStatus() {
-  setMainStatus("대기", "wait");
+  setMainStatus("스캔 대기", "wait");
   setDetailStatus("QR 코드를 카메라에 비춰주세요.");
 }
 
@@ -730,7 +762,7 @@ async function startCameraSelection() {
 
     scanning = true;
 
-    setMainStatus("대기", "wait");
+    setMainStatus("스캔 대기", "wait");
 
     const currentCamera =
       currentCameraIndex >= 0 ? cameraList[currentCameraIndex] : null;
@@ -811,7 +843,7 @@ async function changeCamera() {
 
     scanning = true;
 
-    setMainStatus("대기", "wait");
+    setMainStatus("스캔 대기", "wait");
     setDetailStatus(
       "카메라 전환 완료 (" +
       (nextIndex + 1) + "/" + cameraList.length + "): " +
@@ -848,7 +880,7 @@ async function changeCamera() {
 
         scanning = true;
 
-        setMainStatus("대기", "wait");
+        setMainStatus("스캔 대기", "wait");
         setDetailStatus("전환 실패. 기존 카메라로 복구했습니다.");
 
         scanLoop();
@@ -1132,101 +1164,126 @@ function showRecentResult(text, extracted) {
 }
 
 
-/* =====================================================
-   17. QR 인식 후 처리
-===================================================== */
-
-async function processDecodedText(text) {
-  if (processing) return;
-
-  const now = Date.now();
-
-  // 동일 QR 중복 처리 방지
-  if (text === lastText && now - lastScanTime < 3000) {
-    return;
-  }
-
-  lastText = text;
-  lastScanTime = now;
-
-  processing = true;
-
-  // QR 인식 즉시 소리 재생
-  playBeep();
-
-  const extracted = extractBatteryData(text);
-
-  // 유효한 QR 데이터가 인식된 카메라를 다음 접속 때 우선 사용
-  if (extracted) {
-    rememberSuccessfulCamera();
-  }
-
-  showRecentResult(text, extracted);
-
-  if (!extracted) {
-    setMainStatus("데이터 추출 실패", "error");
-    setDetailStatus("QR 문자열에서 ^S 다음 데이터를 찾지 못했습니다.");
-
-    setTimeout(function() {
-      processing = false;
-      showResultStatus();
-    }, 1000);
-
-    return;
-  }
-
-  setMainStatus("전송 중", "sending");
-  setDetailStatus("QR 데이터를 구글 스프레드시트로 전송하고 있습니다.");
-
-  try {
-    await sendToSheet(text);
-
-    setMainStatus("전송 완료", "done");
-    setDetailStatus("전송 요청이 완료되었습니다.");
-
-  } catch (error) {
-    console.error("전송 오류:", error);
-
-    setMainStatus("전송 실패", "error");
-    setDetailStatus(error.message || "네트워크 연결을 확인해주세요.");
-  }
-
-  setTimeout(function() {
-    processing = false;
-    showResultStatus();
-  }, 1000);
+// 17. 8건 자동 전송. 미완성 묶음은 즉시 전송을 누를 때까지 보관
+const el8 = id => document.getElementById(id);
+const db8 = new Promise((resolve,reject)=>{
+  const req = indexedDB.open('kgm8:'+location.pathname,1);
+  req.onupgradeneeded = ()=>req.result.createObjectStore('queue');
+  req.onsuccess = ()=>resolve(req.result);
+  req.onerror = ()=>reject(req.error);
+});
+let sending8=false, retry8=0, delay8=5000;
+function notice8(s,bad=false){
+  el8('netStatus').textContent=s;
+  el8('netStatus').style.color=bad?'#ac2020':'#105c54';
 }
-
-
-/* =====================================================
-   18. 구글 스프레드시트 전송
-===================================================== */
-
-async function sendToSheet(text) {
-  const name = workerName.value.trim();
-
-  if (!name) {
-    throw new Error("작업자 이름을 입력해주세요.");
-  }
-
-  const payload = {
-    token: TOKEN,
-    text: text,
-    name: name
-  };
-
-  await fetch(SCRIPT_URL, {
-    method: "POST",
-    mode: "no-cors",
-    headers: {
-      "Content-Type": "text/plain;charset=utf-8"
-    },
-    body: JSON.stringify(payload)
+function storageError8(err){
+  console.error(err);
+  notice8('휴대폰 저장 오류 · 스캔을 멈추고 저장 공간을 확인하세요.',true);
+}
+function render8(q){
+  const n=q.tail.length;
+  const waiting=q.jobs.reduce((a,b)=>a+b.length,n);
+  el8('batchLabel').textContent='자동 전송 '+n+'/8';
+  el8('meter').innerHTML=Array.from({length:8},(_,i)=>
+    '<span style="flex:1;height:14px;border-radius:3px;background:'+
+    (i<n?'#008563':'#c9d8e6')+'"></span>').join('');
+  el8('totals').innerHTML='<div>누적<b>'+(q.done+waiting)+'</b></div><div>전송 완료<b>'+q.done+'</b></div><div>미전송<b style="color:'+(waiting?'#ae4700':'#006b60')+'">'+waiting+'</b></div>';
+  el8('flushBtn').disabled=!waiting;
+}
+// 한 트랜잭션 안에서 읽기와 변경을 수행
+async function change8(fn){
+  const db=await db8;
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('queue','readwrite');
+    const st=tx.objectStore('queue'), req=st.get('state');
+    let q;
+    req.onsuccess=()=>{
+      q=req.result || {tail:[],jobs:[],done:0};
+      if(fn){fn(q);st.put(q,'state');}
+    };
+    tx.oncomplete=()=>{render8(q);resolve(q);};
+    tx.onabort=()=>reject(tx.error);
   });
-
-  return true;
+}
+function seal8(q){
+  if(q.tail.length){q.jobs.push(q.tail);q.tail=[];}
+}
+async function processDecodedText(text){
+  if(processing) return;
+  const time=Date.now(), name=workerName.value.trim();
+  if(text===lastText && time-lastScanTime<3000) return;
+  const code=extractBatteryData(text);
+  if(!name || !code){
+    setMainStatus(name?'데이터 추출 실패':'작업자 이름을 입력하세요','error');
+    setDetailStatus('저장되지 않았습니다.');
+    return;
+  }
+  processing=true;
+  try{
+    const record={id:crypto.randomUUID(),text,name,time};
+    await change8(q=>{
+      q.tail.push(record);
+      if(q.tail.length===8)seal8(q);
+    });
+    lastText=text; lastScanTime=time;
+    if(!sending8 && !retry8)notice8('8건 단위 자동 전송');
+    pump8();
+    playBeep();
+    showRecentResult(text,code);
+    try{rememberSuccessfulCamera();}catch(e){console.warn(e);}
+    setMainStatus('스캔 완료','done');
+    setDetailStatus('휴대폰 저장 완료');
+    setTimeout(showResultStatus,300);
+  }catch(e){storageError8(e);}
+  finally{setTimeout(()=>{processing=false;},300);}
 }
 
+// 18. 서버가 같은 ID 목록을 확인한 경우에만 삭제
+async function pump8(){
+  if(sending8 || retry8)return;
+  sending8=true;
+  let again=false;
+  try{
+    const q=await change8();
+    const batch=q.jobs[0];
+    if(!batch)return;
+    notice8(batch.length+'건 전송 중 · 계속 스캔 가능');
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),60000);
+    try{
+      const res=await fetch(SCRIPT_URL,{method:'POST',mode:'cors',
+        headers:{'Content-Type':'text/plain;charset=utf-8'},
+        signal:controller.signal,body:JSON.stringify({token:TOKEN,records:batch})});
+      const body=await res.text();
+      if(['I_BUSY','denied','invalid'].includes(body)){
+        notice8(body==='I_BUSY'?'I열 사용 중 · 빈 I열을 삽입한 뒤 즉시 전송하세요.':'요청 거절 · 설정 확인 후 즉시 전송하세요.',true);
+        return;
+      }
+      const ack=JSON.parse(body);
+      if(!res.ok || ack.ok!==true ||
+        JSON.stringify(ack.ids)!==JSON.stringify(batch.map(r=>r.id)))throw Error('응답 불일치');
+    }finally{clearTimeout(timer);}
+    await change8(s=>{
+      if(s.jobs[0]?.[0].id===batch[0].id)s.done+=s.jobs.shift().length;
+    });
+    delay8=5000;
+    notice8(batch.length+'건 전송 완료');
+    again=true;
+  }catch(e){
+    console.error(e);
+    notice8('저장 확인 불가 · '+delay8/1000+'초 후 재시도 · 연결과 배포 설정 확인',true);
+    retry8=setTimeout(()=>{retry8=0;pump8();},delay8);
+    delay8=Math.min(60000,delay8*2);
+  }finally{
+    sending8=false;
+    if(again)pump8();
+  }
+}
+function resume8(){clearTimeout(retry8);retry8=0;pump8();}
+el8('flushBtn').onclick=()=>change8(seal8).then(resume8).catch(storageError8);
+window.addEventListener('online',resume8);
+change8().then(()=>{notice8('8건 단위 자동 전송');pump8();}).catch(storageError8);
 
 /* =====================================================
    19. 사진으로 QR 인식
