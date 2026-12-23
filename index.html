@@ -255,7 +255,10 @@ small{font-size:12px}
         <button type="button" id="flushBtn" style="width:auto;background:#006b60;color:white;padding:12px">즉시 전송</button>
       </div>
       <div id="totals" style="margin:10px 0;font-size:14px"></div>
-      <div id="netStatus" role="status">대기열 확인 중</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px">
+        <div id="netStatus" role="status">대기열 확인 중</div>
+        <button id="resetCount8" type="button" style="flex:none;background:white;border:1px solid #98b0c3;color:#173b58;font-size:14px;min-height:44px">수량 초기화</button>
+      </div>
       <small>작업 종료 전 즉시 전송 후 미전송 0건을 확인하세요.</small>
     </div>
     <div id="recentResult">
@@ -1210,7 +1213,7 @@ function seal8(q){
   if(q.tail.length){q.jobs.push(q.tail);q.tail=[];}
 }
 async function processDecodedText(text){
-  if(processing) return;
+  if(processing || resetting8) return;
   const time=Date.now(), name=workerName.value.trim();
   if(text===lastText && time-lastScanTime<3000) return;
   const code=extractBatteryData(text);
@@ -1280,6 +1283,34 @@ async function pump8(){
     if(again)pump8();
   }
 }
+// 수량 초기화 : 전송 확인이 끝난 수량만 변경
+let resetting8=false;
+el8('resetCount8').onclick=async function(){
+  if(resetting8)return;
+  resetting8=true;
+  this.disabled=true;
+  try{
+    const q=await change8();
+    const pending=q.jobs.reduce((sum,b)=>sum+b.length,q.tail.length);
+    if(pending || sending8){
+      alert('미전송 '+pending+'건 · 초기화할 수 없습니다.\n남은 건은 즉시 전송하고 미전송 0건을 확인하세요.');
+      return;
+    }
+    if(!q.done){notice8('이미 0건입니다.');return;}
+    if(!confirm('누적 및 전송 완료 수량 '+q.done+'건을 0으로 초기화할까요?\n구글 스프레드시트의 기록은 유지됩니다.'))return;
+    let applied=false;
+    await change8(current=>{
+      // 확인 중 다른 탭에서 스캔하거나 수량이 변경되면 중단
+      if(current.jobs.length || current.tail.length || sending8 || current.done!==q.done)return;
+      current.done=0;
+      applied=true;
+    });
+    if(applied)notice8('수량 초기화 완료');
+    else alert('전송 상태가 변경되어 초기화를 중단했습니다. 수량을 다시 확인하세요.');
+  }catch(err){storageError8(err);}
+  finally{resetting8=false;this.disabled=false;}
+};
+
 function resume8(){clearTimeout(retry8);retry8=0;pump8();}
 el8('flushBtn').onclick=()=>change8(seal8).then(resume8).catch(storageError8);
 window.addEventListener('online',resume8);
